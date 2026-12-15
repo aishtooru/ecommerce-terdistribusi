@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toko Terdistribusi</title>
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--ink:#1c2033;--mut:#6b7089;--line:#e5e7f0;--brand:#4f46e5;--ok:#15803d;--bad:#dc2626}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,#4338ca,#7c3aed);color:#fff;padding:20px 16px}
+.wrap{max-width:1100px;margin:0 auto}
+header .wrap{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85;font-size:14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:rgba(255,255,255,.16);border-radius:99px;padding:6px 12px;font-size:13px}
+.chip i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;margin-right:6px}
+.chip.down{background:var(--bad)}.chip.down i{background:#fff}
+main{padding:16px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:16px}
+nav button,.filters button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:8px 16px;cursor:pointer;font:inherit;font-size:14px}
+nav button.on,.filters button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+nav,.filters{display:flex;gap:8px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.me{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+small,.mut{color:var(--mut);font-size:13px}
+.big{font-size:20px;font-weight:700}
+input[type=number]{width:90px;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin-top:14px}
+.prod{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:.15s}
+.prod:hover{transform:translateY(-3px);box-shadow:0 8px 20px #1c203318}
+.pic{height:104px;display:grid;place-items:center;font-size:46px}
+.prod div.body{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.name{font-weight:600;font-size:14px;min-height:36px}
+.price{font-weight:700;color:var(--brand)}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit;font-size:14px}
+.btn:disabled{opacity:.5;cursor:wait}
+.btn.alt{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--mut);font-weight:600;font-size:12px}
+.scroll{overflow-x:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.stats .card{margin:0}
+.meter{height:8px;background:var(--line);border-radius:9px;overflow:hidden}.meter b{display:block;height:100%;background:var(--brand)}
+.warn{background:#fef3c7;border:1px solid #fcd34d;color:#713f12;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+dialog{border:0;border-radius:16px;padding:22px;width:min(440px,92vw);box-shadow:0 20px 60px #0004;color:var(--ink)}
+dialog::backdrop{background:#11132288}
+.flow{display:flex;gap:10px;margin:14px 0;flex-wrap:wrap}
+.node{flex:1;min-width:150px;border:2px solid var(--line);border-radius:12px;padding:10px;font-size:13px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div><h1>🛍️ Toko Terdistribusi</h1><p>E-commerce dengan database PostgreSQL ter-shard</p></div>
+  <div class="chips" id="health"></div>
+</div></header>
+<main class="wrap">
+  <div class="card me">
+    <label><small>ID pelanggan</small><br><input type="number" id="cid" value="7" min="1"></label>
+    <div><small>Nama</small><div class="big" id="cname">-</div></div>
+    <div><small>Saldo</small><div class="big" id="cbal">-</div></div>
+    <div><small>Disimpan di</small><div class="big" id="cshard">-</div></div>
+  </div>
+  <div class="bar"><nav>
+    <button data-tab="shop" class="on">Belanja</button>
+    <button data-tab="orders">Pesanan saya</button>
+    <button data-tab="customers">Pelanggan</button>
+    <button data-tab="report">Laporan</button>
+  </nav></div>
+
+  <section id="shop"><div class="filters" id="filters"></div><div class="grid" id="products"></div></section>
+  <section id="orders" hidden></section>
+  <section id="customers" hidden></section>
+  <section id="report" hidden></section>
+</main>
+<dialog id="dlg"></dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const rp = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const look = { Elektronik: ['🎧', '#e0e7ff'], Fashion: ['👕', '#fce7f3'], Rumah: ['🏠', '#dcfce7'], Buku: ['📚', '#fef3c7'] };
+let products = [], category = 'Semua', tab = 'shop', page = 1;
+
+async function api(url, opt) {
+  try {
+    const r = await fetch(url, opt);
+    const data = await r.json();
+    return { ok: r.ok, status: r.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: 'Aplikasi tidak dapat dihubungi' } };
+  }
+}
+const warn = (text) => `<div class="warn">⚠️ ${esc(text)}</div>`;
+
+async function loadHealth() {
+  const r = await api('/health');
+  $('#health').innerHTML = r.ok
+    ? Object.entries(r.data.shards).map(([n, s]) => `<span class="chip ${s === 'up' ? '' : 'down'}"><i></i>${n} ${s === 'up' ? 'aktif' : 'mati'}</span>`).join('')
+    : '<span class="chip down"><i></i>aplikasi mati</span>';
+}
+
+async function loadMe() {
+  const r = await api('/customers/' + encodeURIComponent($('#cid').value));
+  $('#cname').textContent = r.ok ? r.data.name : (r.status === 404 ? 'Tidak ditemukan' : 'Tidak tersedia');
+  $('#cbal').textContent = r.ok ? rp(r.data.balance) : '-';
+  $('#cshard').textContent = r.ok ? r.data.shard : (r.data.shard || '-');
+  $('#orders').innerHTML = !r.ok ? warn(r.data.error)
+    : `<div class="card scroll"><table><tr><th>No. pesanan</th><th>Waktu</th><th>Total</th></tr>${
+        r.data.orders.map((o) => `<tr><td>${esc(o.id.slice(0, 8))}</td><td>${new Date(o.created_at).toLocaleString('id-ID')}</td><td>${rp(o.total)}</td></tr>`).join('')
+        || '<tr><td colspan="3">Belum ada pesanan</td></tr>'}</table></div>`;
+}
+
+function drawProducts() {
+  $('#filters').innerHTML = ['Semua', ...Object.keys(look)].map((c) => `<button class="${c === category ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('');
+  $('#products').innerHTML = products.filter((p) => category === 'Semua' || p.category === category).map((p) => {
+    const [icon, color] = look[p.category] || ['📦', '#eee'];
+    return `<article class="prod"><div class="pic" style="background:${color}">${icon}</div><div class="body">
+      <div class="name">${esc(p.name)}</div><small>${esc(p.category)}</small><div class="price">${rp(p.price)}</div>
+      <button class="btn" data-buy="${p.id}">Beli</button></div></article>`;
+  }).join('');
+}
+async function loadProducts() {
+  const r = await api('/products');
+  if (!r.ok) { $('#products').innerHTML = warn(r.data.error); return; }
+  products = r.data; drawProducts();
+}
+
+async function openBuy(id) {
+  const p = products.find((x) => x.id === id);
+  const r = await api('/products/' + id);
+  $('#dlg').innerHTML = `<h3 style="margin-top:0">${esc(p.name)}</h3>
+    <div class="price">${rp(p.price)}</div>
+    ${r.ok ? `<p class="mut">Stok ${r.data.stock}, disimpan di ${r.data.stock_shard}</p>` : warn(r.data.error)}
+    <label>Jumlah <input type="number" id="qty" value="1" min="1" max="1000"></label>
+    <p><button class="btn" id="pay" data-id="${id}">Bayar sekarang</button> <button class="btn alt" data-close>Batal</button></p>`;
+  $('#dlg').showModal();
+}
+
+async function pay(btn) {
+  btn.disabled = true;
+  const r = await api('/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ customer_id: +$('#cid').value, product_id: +btn.dataset.id, qty: +$('#qty').value }) });
+  const d = r.data;
+  if (!r.ok) {
+    $('#dlg').innerHTML = `<h3 class="bad" style="margin-top:0">❌ Transaksi gagal</h3><p>${esc(d.error)}</p>
+      <button class="btn" data-close>Tutup</button>`;
+  } else {
+    const two = d.transaction.mode === '2pc';
+    const node = (name, text) => `<div class="node"><b>${name}</b><br>${text}</div>`;
+    $('#dlg').innerHTML = `<h3 class="ok" style="margin-top:0">✅ Pesanan berhasil</h3>
+      <div class="big">${rp(d.total)}</div>
+      <div class="flow">${two
+        ? node(d.customer_shard, 'Potong saldo, buat pesanan') + node(d.stock_shard, 'Kurangi stok')
+        : node(d.customer_shard, 'Potong saldo, buat pesanan, kurangi stok')}</div>
+      <p class="mut">${two ? 'Transaksi lintas shard: PREPARE lalu COMMIT (2PC)' : 'Satu shard: COMMIT lokal, tanpa 2PC'}
+      ${d.transaction.pending.length ? '<br>Menunggu pemulihan: ' + d.transaction.pending.join(', ') : ''}</p>
+      <button class="btn" data-close>Tutup</button>`;
+  }
+  loadMe();
+}
+
+async function loadCustomers() {
+  const r = await api(`/customers?limit=10&page=${page}&partial=true`);
+  $('#customers').innerHTML = !r.ok ? warn(r.data.error)
+    : (r.data.missing_shards.length ? warn('Data tidak lengkap, shard mati: ' + r.data.missing_shards.join(', ')) : '')
+      + `<div class="card scroll"><p class="mut">Gabungan data dari semua shard (scatter-gather)</p>
+      <table><tr><th>ID</th><th>Nama</th><th>Kota</th></tr>${r.data.data.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.city)}</td></tr>`).join('')}</table>
+      <p><button class="btn alt" data-page="-1" ${page === 1 ? 'disabled' : ''}>Sebelumnya</button> Halaman ${page}
+      <button class="btn alt" data-page="1" ${page === 100 ? 'disabled' : ''}>Berikutnya</button></p></div>`;
+}
+
+async function loadReport() {
+  const r = await api('/reports/sales?partial=true');
+  if (!r.ok) { $('#report').innerHTML = warn(r.data.error); return; }
+  const d = r.data, max = d.top_products[0]?.revenue || 1;
+  const stat = (label, value) => `<div class="card"><small>${label}</small><div class="big">${value}</div></div>`;
+  $('#report').innerHTML = (d.missing_shards.length ? warn('Angka hanya sebagian, shard mati: ' + d.missing_shards.join(', ')) : '')
+    + `<div class="stats">${stat('Total pesanan', d.total_orders.toLocaleString('id-ID'))}${stat('Total pendapatan', rp(d.total_revenue))}${stat('Rata-rata per pesanan', rp(d.average_order))}</div>
+    <div class="card" style="margin-top:14px"><b>5 produk terlaris</b>${d.top_products.map((t) => `
+      <p>${esc(products.find((p) => p.id === t.product_id)?.name || 'Produk #' + t.product_id)} <small>· ${t.qty} terjual · ${rp(t.revenue)}</small></p>
+      <div class="meter"><b style="width:${(t.revenue / max) * 100}%"></b></div>`).join('')}</div>`;
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) {
+    tab = b.dataset.tab;
+    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+    for (const s of ['shop', 'orders', 'customers', 'report']) $('#' + s).hidden = s !== tab;
+    ({ shop: loadProducts, orders: loadMe, customers: loadCustomers, report: loadReport })[tab]();
+  } else if (b.dataset.cat) { category = b.dataset.cat; drawProducts(); }
+  else if (b.dataset.buy) openBuy(+b.dataset.buy);
+  else if (b.id === 'pay') pay(b);
+  else if (b.dataset.page) { page += +b.dataset.page; loadCustomers(); }
+  else if ('close' in b.dataset) $('#dlg').close();
+});
+$('#cid').addEventListener('change', loadMe);
+loadHealth(); loadMe(); loadProducts();
+setInterval(loadHealth, 5000);
+</script>
+</body>
+</html>

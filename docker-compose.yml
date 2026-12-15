@@ -1,0 +1,47 @@
+x-shard: &shard
+  image: postgres:17-alpine
+  command: ["postgres", "-c", "max_prepared_transactions=100", "-c", "max_connections=100"]
+  environment:
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: app
+    POSTGRES_DB: shop
+  # Tiap shard dibatasi agar mirip "node kecil" yang terpisah
+  cpus: ${DB_CPUS:-0.5}
+  mem_limit: 512m
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d shop"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  shard1:
+    <<: *shard
+    volumes: [shard1-data:/var/lib/postgresql/data]
+  shard2:
+    <<: *shard
+    volumes: [shard2-data:/var/lib/postgresql/data]
+  shard3:
+    <<: *shard
+    volumes: [shard3-data:/var/lib/postgresql/data]
+
+  app:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      SHARD_COUNT: ${SHARD_COUNT:-3}
+      SHARD_HOSTS: shard1:5432,shard2:5432,shard3:5432
+      ENABLE_FAILPOINTS: "1"
+      LOG_PATH: /data/coordinator.log
+    volumes: [coordinator-log:/data]
+    restart: unless-stopped
+    depends_on:
+      shard1: { condition: service_healthy }
+      shard2: { condition: service_healthy }
+      shard3: { condition: service_healthy }
+
+volumes:
+  shard1-data:
+  shard2-data:
+  shard3-data:
+  coordinator-log:

@@ -1,0 +1,88 @@
+
+### 1. Checkout normal (2PC shard2 + shard3)
+  saldo pelanggan 7 : "balance":"10000000"
+  stok produk 5     : "stock":1000
+$ POST /checkout {"customer_id":7,"product_id":5,"qty":1}
+{"order_id":"e6550dfb-468a-4d77-901a-e6cc44b51487","total":6000,"customer_shard":"shard2","stock_shard":"shard3","transaction":{"gid":"co_6ee0a87d-bca1-4ee7-ac15-7801383739a9","mode":"2pc","pending":[]}}
+  -> HTTP 201 (0.015656s)
+  saldo pelanggan 7 : "balance":"9994000"
+  stok produk 5     : "stock":999
+
+### 2. Peserta memilih ABORT: saldo dan stok tidak boleh berubah
+$ POST /checkout?failpoint=vote_no {"customer_id":7,"product_id":5,"qty":1}
+{"error":"failpoint: peserta memilih ABORT"}
+  -> HTTP 409 (0.006990s)
+  saldo pelanggan 7 : "balance":"9994000"
+  stok produk 5     : "stock":999
+
+### 3. Koordinator mati SETELAH prepare, SEBELUM keputusan -> harus ROLLBACK
+$ POST /checkout?failpoint=crash_after_prepare {"customer_id":7,"product_id":5,"qty":1}
+
+  -> HTTP 000 (0.007994s)
+  saldo pelanggan 7 : "balance":"9994000"
+  stok produk 5     : "stock":999
+  in-doubt di shard1: 0
+  in-doubt di shard2: 0
+  in-doubt di shard3: 0
+
+### 4. Koordinator mati SETELAH keputusan commit -> harus COMMIT saat pulih
+$ POST /checkout?failpoint=crash_after_decision {"customer_id":7,"product_id":5,"qty":1}
+
+  -> HTTP 000 (0.017717s)
+  saldo pelanggan 7 : "balance":"9988000"
+  stok produk 5     : "stock":998
+  in-doubt di shard1: 0
+  in-doubt di shard2: 0
+  in-doubt di shard3: 0
+
+### 5. Node shard3 mati
+ Container ecommerce-terdistribusi-shard3-1 Stopping 
+ Container ecommerce-terdistribusi-shard3-1 Stopped 
+$ GET /health 
+{"shard_count":3,"shards":{"shard1":"up","shard2":"up","shard3":"down"}}
+  -> HTTP 200 (0.093568s)
+$ GET /customers/7 
+{"shard":"shard2","id":7,"name":"Pelanggan 7","city":"Surabaya","balance":"9988000","orders":[{"id":"13e79c40-7736-4710-89e8-326e1aa91848","total":"6000","created_at":"2026-12-13T06:26:42.125Z"},{"id":"e6550dfb-468a-4d77-901a-e6cc44b51487","total":"6000","created_at":"2026-12-13T06:26:24.319Z"},{"id
+  -> HTTP 200 (0.003478s)
+$ GET /customers/8 
+{"error":"shard3 tidak dapat dihubungi: getaddrinfo ENOTFOUND shard3","shard":"shard3"}
+  -> HTTP 503 (0.009859s)
+$ GET /products 
+[{"id":1,"name":"Kaos Seri 1","category":"Fashion","price":2000},{"id":2,"name":"Lampu Meja Seri 2","category":"Rumah","price":3000},{"id":3,"name":"Novel Seri 3","category":"Buku","price":4000},{"id":4,"name":"Keyboard Seri 4","category":"Elektronik","price":5000},{"id":5,"name":"Jaket Seri 5","cat
+  -> HTTP 200 (0.002573s)
+$ GET /customers 
+{"error":"shard3 tidak dapat dihubungi: getaddrinfo ENOTFOUND shard3","shard":"shard3"}
+  -> HTTP 503 (0.010647s)
+$ GET /customers?partial=true&limit=5 
+{"page":1,"limit":5,"missing_shards":["shard3"],"data":[{"id":1,"name":"Pelanggan 1","city":"Bandung"},{"id":3,"name":"Pelanggan 3","city":"Medan"},{"id":4,"name":"Pelanggan 4","city":"Makassar"},{"id":6,"name":"Pelanggan 6","city":"Bandung"},{"id":7,"name":"Pelanggan 7","city":"Surabaya"}]}
+  -> HTTP 200 (0.010122s)
+$ GET /reports/sales 
+{"error":"shard3 tidak dapat dihubungi: getaddrinfo ENOTFOUND shard3","shard":"shard3"}
+  -> HTTP 503 (0.006795s)
+$ GET /reports/sales?partial=true 
+{"total_orders":20003,"total_revenue":1010013000,"average_order":50493,"top_products":[{"product_id":199,"qty":102,"revenue":10200000},{"product_id":97,"qty":102,"revenue":9996000},{"product_id":99,"qty":99,"revenue":9900000},{"product_id":196,"qty":102,"revenue":9894000},{"product_id":98,"qty":99,"
+  -> HTTP 200 (0.016436s)
+$ POST /checkout {"customer_id":7,"product_id":5,"qty":1}
+{"error":"shard3 tidak dapat dihubungi: getaddrinfo ENOTFOUND shard3","shard":"shard3"}
+  -> HTTP 503 (0.030971s)
+$ POST /checkout {"customer_id":7,"product_id":4,"qty":1}
+{"order_id":"43ac8796-bcdb-4d93-96a1-adb1117817fc","total":5000,"customer_shard":"shard2","stock_shard":"shard2","transaction":{"gid":"co_ffe875cb-bb78-4345-bd59-4ea246596004","mode":"local","pending":[]}}
+  -> HTTP 201 (0.004723s)
+$ PUT /products/5/price {"price":7000}
+{"error":"shard3 tidak dapat dihubungi: getaddrinfo ENOTFOUND shard3","shard":"shard3"}
+  -> HTTP 503 (0.020545s)
+  saldo pelanggan 7 : "balance":"9983000"
+  stok produk 5     : 
+
+### 6. shard3 hidup kembali
+ Container ecommerce-terdistribusi-shard3-1 Starting 
+ Container ecommerce-terdistribusi-shard3-1 Started 
+$ POST /checkout {"customer_id":7,"product_id":5,"qty":1}
+{"order_id":"ed24bd06-ea1c-42e6-9f7e-6fe7c07ef600","total":6000,"customer_shard":"shard2","stock_shard":"shard3","transaction":{"gid":"co_0713ab76-c33b-4338-9b8d-45afa75c6f75","mode":"2pc","pending":[]}}
+  -> HTTP 201 (0.012481s)
+$ GET /reports/sales 
+{"total_orders":30004,"total_revenue":1515023000,"average_order":50494,"top_products":[{"product_id":99,"qty":150,"revenue":15000000},{"product_id":199,"qty":150,"revenue":15000000},{"product_id":98,"qty":150,"revenue":14850000},{"product_id":198,"qty":150,"revenue":14850000},{"product_id":97,"qty":
+  -> HTTP 200 (0.007337s)
+  in-doubt di shard1: 0
+  in-doubt di shard2: 0
+  in-doubt di shard3: 0
